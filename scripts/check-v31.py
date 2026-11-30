@@ -34,7 +34,7 @@ MEMBERS = {
     "input origin": "converter parser ocr",
     "node row": "nodeId kind producer formatHash typeHash sentFormatHash notSent agent itemName "
                 "runDependent modelDerived profileCarrying runNeutralHash runSpots renders macros "
-                "invalid retries profileReads stateReason",
+                "invalid retries failure profileReads stateReason",
     "agent": "name version binding",
     "renderer sub-row": "id renderer templateHash source inputHash inputSize outputHash outputLength",
     "macro row": "macro offered decisions classifier placed form contentHash",

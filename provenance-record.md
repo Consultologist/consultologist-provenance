@@ -303,7 +303,8 @@ A production node instance's row keeps storage 11's members (`label`, `status`, 
 | `renders` | array of renderer sub-row | never | § 6.4.2; `[]` for none |
 | `macros` | array of macro row | never | § 6.4.3; `[]` for none; agent rows only |
 | `invalid` | object | allowed | the node's `onInvalid` outcome when a reply failed validation or the macro marker check: `{ reason: string, action: "retry" \| "fail", attempts: integer }`, where `reason` names what failed, for example `macro letrozole_prescription_text: missing`. `null` when the reply was valid. A retry message never quotes the reply; it names only what was wrong |
-| `retries` | array of `{ atUtc: string, waitMs: integer, kind: "capacity" \| "service", error: string \| null }` | never | each retry the call needed, with its back-off: `kind` is `"capacity"` for a 429 and `"service"` for another service failure; `error` is that failure's kind (`"timeout"`, `"5xx"`, `"connection"`), never its content, and `null` for capacity. `[]` for none |
+| `retries` | array of `{ atUtc: string, waitMs: integer, kind: "capacity" \| "service", error: string \| null }` | never | each retry the call needed, with its back-off: `kind` is `"capacity"` for a 429 and `"service"` for another service failure; `error` is that failure's kind (`"server-error"` for a 5xx response, `"timeout"`, `"connection"`: the same word as `failure.kind`), never its content, and `null` for capacity. `[]` for none |
+| `failure` | `{ kind: string, status: integer \| null }` | allowed | the model-service failure that ended the step, when one did ([Consultologist-Blazor#1556](https://github.com/Consultologist/Consultologist-Blazor/issues/1556), ruling 3): `kind` is one of `"capacity"`, `"server-error"`, `"timeout"`, `"connection"`, `"access"`, `"not-found"`, `"filtered"`, `"too-long"`, `"rejected"`, and `status` the last answer's HTTP status (`429` for capacity; `null` for a timeout or no connection). Never the service's message or any text. It adds to `retries` and `stateReason` and replaces neither: after five 503 answers, `retries` has four entries with `error: "server-error"` and `failure` is `{ "kind": "server-error", "status": 503 }`; after one 401, `retries` is `[]` and `failure` is `{ "kind": "access", "status": 401 }`. `null` on every other row |
 | `profileReads` | array of `{ field: string, hash: string }` | never | each `profile.*` read by a macro body placed in this node's prompt, by hash (§ 6.9); `[]` for none |
 | `stateReason` | string | allowed | the sentence for a row that didn't complete: *skipped: …* (§ 6.5), *not run: beyond max <n>*, or a failure's reason (a `matches` text over 1 MiB; the model service's limits or a total-work limit); for a row still running when the job limit passed, `cancelled` with *cancelled: the job didn't finish within <n> minutes*; `null` when completed |
 | `startedAtUtc` | string | allowed | storage 11's clock: when the instance started, as round-trip UTC text from the orchestration's replay-safe clock: an agent or render call sent, a computed node evaluated, a flow node first stepped, a loop item's or a pass's frame opened. `null` for a row that never started (skipped, not run, or refused by a limit before it started) |
@@ -600,6 +601,7 @@ The record refuses nothing itself; the refusals at start and load belong to the 
 - A node's `invalid.reason` for the macro check: *macro <id>: missing*, *macro <id>: repeated*, *macro <id>: altered*; and the failure when `onInvalid` is `fail`: *Node '<row key>' failed: macro '<id>' was <missing | repeated | altered> in the reply.*
 - A deliverable failed by `whenEmpty: fail`: *Deliverable '<id>' was empty, and the workflow fails an empty <label>.*
 - A node failed by the model service's limits: *The model service stayed busy for <n> minutes.*, or *The model service <timed out | returned an error | couldn't be reached> <n> times in a row.*; and a job past its time limit: *The job didn't finish within <n> minutes.* History adds *Run the workflow again later.*
+- A node failed by the model service for a reason no retry changes, by its `failure.kind`: `access`, *The model service refused this engine's access. Tell the operator.*; `not-found`, *The model service couldn't find something this workflow needs. Tell the operator.*; `filtered`, *The model service's content filter blocked this step. Running it again with the same text may be blocked again. Tell the operator.*; `too-long`, *This step's text is too long for the model. Shorten the inputs and run the workflow again.*; `rejected`, *The model service rejected this step's request. Tell the operator.*
 
 ### 6.14 An example (abridged, fictional)
 
@@ -655,7 +657,7 @@ A `test/general` job at 31, the assessment node in the `standards` loop, with on
                     "decisions": ["node.standards.assessment:7/if:macro.letrozole_prescription_text"],
                     "classifier": "node.standards.prescribes_letrozole:7", "placed": true, "form": "block",
                     "contentHash": "sha256:…", "runNeutralHash": null, "runSpots": [] } ],
-      "invalid": null, "retries": [], "profileReads": []
+      "invalid": null, "retries": [], "failure": null, "profileReads": []
     }
   },
   "checks": {
@@ -665,5 +667,20 @@ A `test/general` job at 31, the assessment node in the `standards` loop, with on
                         "reads": [ { "path": "node.extract_input_terms.value", "hash": "sha256:…" } ],
                         "modelDerived": true, "runDependent": false, "profileCarrying": false,
                         "pass": true, "failWith": null, "effect": "released", "count": null } }
+}
+```
+
+A node whose five attempts each met a 503 from the model service (the row abridged to the members a failure sets):
+
+```jsonc
+"node.plan": {
+  "nodeId": "node.plan", "kind": "agent", "status": "Failed",
+  "stateReason": "The model service returned an error 5 times in a row. Run the workflow again later.",
+  "retries": [
+    { "atUtc": "2026-11-16T14:02:11.0000000Z", "waitMs": 5000, "kind": "service", "error": "server-error" },
+    { "atUtc": "2026-11-16T14:02:16.0000000Z", "waitMs": 10000, "kind": "service", "error": "server-error" },
+    { "atUtc": "2026-11-16T14:02:26.0000000Z", "waitMs": 20000, "kind": "service", "error": "server-error" },
+    { "atUtc": "2026-11-16T14:02:46.0000000Z", "waitMs": 40000, "kind": "service", "error": "server-error" } ],
+  "failure": { "kind": "server-error", "status": 503 }
 }
 ```
