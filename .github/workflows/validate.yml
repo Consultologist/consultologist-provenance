@@ -58,15 +58,17 @@ jobs:
               stated = f"storage versions {', '.join(str(v) for v in storage[:-1])} and {storage[-1]}"
               if stated not in record:
                   errors.append(f"{documents['record']} never states '{stated}'")
-          for n in ladder("effectiveInputHashVersions"):
-              if not re.search(rf"^\| \*\*{n}\*\* \|", hashes, re.M):
-                  errors.append(f"effective-input definition {n} has no row in {documents['hashes']}")
-          for n in ladder("workflowOutputHashVersions"):
-              if not re.search(rf"^\| \*\*{n}\*\* \|", hashes, re.M):
-                  errors.append(f"workflow-output definition {n} has no row in {documents['hashes']}")
-          for n in ladder("nodeHashVersions"):
-              if not re.search(rf"^\| \*\*{n}\*\* \|", hashes, re.M):
-                  errors.append(f"per-node definition {n} has no row in {documents['hashes']}")
+          # A definition is a row of its section's table, or (specVersion 31's,
+          # in § 7) a heading that names the definition and its ladder.
+          def defined(n, name):
+              return re.search(rf"^\| \*\*{n}\*\* \|", hashes, re.M) or \
+                  re.search(rf"^#+ .*definition {n} \(`{name}`\)", hashes, re.M)
+          for name, label in (("effectiveInputHashVersions", "effective-input"),
+                              ("workflowOutputHashVersions", "workflow-output"),
+                              ("nodeHashVersions", "per-node")):
+              for n in ladder(name):
+                  if not defined(n, name):
+                      errors.append(f"{label} definition {n} has no row in {documents['hashes']}")
 
           for error in errors:
               print(f"::error::{error}")

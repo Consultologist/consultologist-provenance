@@ -117,3 +117,93 @@ Worked example, a text file whose bytes carry two trailing newlines — the read
 | `textSha256` | the text read from it, canonical | `Hello` | `185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969` |
 
 A file whose bytes are already canonical text has equal digests — the statement that nothing changed between the file and its reading.
+
+## 7. Definitions specVersion 31 adds (preview)
+
+*These definitions belong to record storage 12 ([provenance-record.md § 6](provenance-record.md)), which a specVersion 31 job writes. Their numbers are in the four ladders of `provenance-versions.json` (its `preview` object now lists none); the tables of §§ 2–4 above are unchanged, and each definition of this section is written here, in prose. Nothing below is a worked example yet, and nothing below is compared with a definition of another number.*
+
+Hashes this section defines are written `sha256:<64 lowercase hex>`: the prefix, then the lowercase hexadecimal SHA-256. A hash of this section that is taken over a JSON document is taken over its **RFC 8785** (JSON Canonicalization Scheme) bytes, uncompressed. Compression, where a file is stored or transported compressed, is never part of what is hashed.
+
+### 7.1 The per-node definition 7 (`nodeHashVersions`)
+
+A specVersion 31 node instance stamps `hashVersion` 7 on its row. Definition 7 is defined as follows:
+
+- **The sent-text hash** is the SHA-256 of the rendered body with run spots and macro markers substituted. It is the row's `inputHash`, the main hash, as in the earlier definitions.
+- **The run-neutral hash** sits beside it: the same body rendered with each run spot left as its `{{run:<n>}}` marker. It is the row's `runNeutralHash`, and is `null` when the body has no run spot, so that `inputHash` alone is then the hash.
+- Two runs are compared on the run-neutral hash; where the two hashes differ, the difference is due to run facts. The sent text is rebuilt exactly from the run-neutral text and the recorded spot outputs, each put at the position recorded while rendering.
+
+### 7.2 The effective-input definition 7 (`effectiveInputHashVersions`)
+
+Definition 7 hashes the supplied inputs as **a canonical JSON object keyed by input id**, with **a document's text as extracted, as at 30**: the text the parser read from a document, not the document's bytes. The document-to-Markdown converter is Milestone 40 (#1442); when it arrives it is a new definition, not a change to this one.
+
+The engine's bytes: the RFC 8785 JSON of the object whose members are the supplied inputs, each named by its id and holding the `value` of the input's read form (`{ value, content, title }`) as the job's start read it: typed text as typed, a document's text as its extraction gave it, a boolean as `true` or `false`, structure as supplied; an optional input left out is omitted. The hash is written `sha256:<64 lowercase hex>`. Each input's own hash on the job header's `inputs` is the hash, by the same rule, of that `value` alone.
+
+### 7.3 The workflow-output definition 4 (`workflowOutputHashVersions`)
+
+Definition 4 is for **a deliverable composed from its template.** The deliverable's `composedHash` is the hash of the text the template composes, **as replayed**: substituting the recorded values into the template, in site and pass order, reproduces it ([provenance-record.md § 6.10](provenance-record.md)).
+
+### 7.4 `resolveHash` and `lockHash`
+
+- **`resolveHash`** is the SHA-256 of the canonical `resolve.json` bytes, written `sha256:<64 lowercase hex>`.
+- **`lockHash`** is the SHA-256 of the canonical `lock.json` bytes, written the same way.
+
+Both are over RFC 8785 bytes. Neither document carries a timestamp, so deriving either again from the same source with the same toolchain gives the same bytes and the same hash. Each job's record pins both. `lock.json` names the `resolveHash` of the document it belongs to; `resolve.json` names its lock by file name, because each hash would otherwise have to contain the other.
+
+### 7.5 `sourceHash`
+
+`sourceHash` is the SHA-256 of a canonical listing of the package source: a JSON array, sorted by path, of `{ "path": "<path from the package root, / separated>", "hash": "sha256:<hash of the file's bytes>" }` for every source file, canonicalised by RFC 8785. File hashes are taken **after line-ending normalisation** (`\r\n` to `\n`).
+
+- **Included:** `manifest.json` and every file under `nodes/`, `checks/`, `functions/`, `renderers/`, `snippets/`, `macros/`, `formats/`, `deliverables/` and `tests/` (every `index.json` included), and any `README.md`.
+- **Excluded:** `resolve.json`, `lock.json` and the publish report (evidence, never source), and `dag.mmd` (a view, regenerated).
+
+So `tests/` is covered by `sourceHash`, and through it by `resolveHash`, without being embedded.
+
+### 7.6 `bodyHash`
+
+`bodyHash` is on each templated entry of `resolve.json`: `sha256:` over the body's UTF-8 bytes; `null` when the entry has no body. A renderer sub-row's or a deliverable row's `templateHash` is the `bodyHash` of its renderer or template (for a built-in renderer, its template's hash at the locked version).
+
+### 7.7 The type hash, the full format hash and the sent-format hash
+
+There are two comparisons of formats, each with its own hash:
+
+- **The type hash** (`typeHash`; `resolve.json`'s `typeHashes`) hashes a format under **type equality**: references compared by name (the format's id, never the `$id` URN a reference inside `resolve.json`'s bundle is written as; never dereferenced), `anyOf` members and `properties` sorted by name, annotations (`title`, `description`) dropped.
+- **The full format hash** (`formatHash`; `resolve.json`'s `formatHashes`) hashes a format under **full equality**: everything dereferenced, every keyword kept. **It leaves out `$id`,** so the same shape published under two ids hashes the same. It is what a model's reply is validated against.
+- **The sent-format hash** (`sentFormatHash`) hashes the copy of the format a model receives, prepared in these steps:
+  1. each `description` is kept: it is the instruction to the model, at the top of the format and on each property; a field that `$ref`s a text format sends that text format's `description` first, then its own;
+  2. every `x-` annotation and `contentMediaType` is stripped;
+  3. a referenced text format resolves to `{ "type": "string" }`;
+  4. a labelled enum (`oneOf` of `const`/`title`) becomes a plain `enum` of the `const`s;
+  5. `title`, `$id` and the keywords strict mode rejects (such as `format: "date"`) are removed. The list of rejected keywords comes from the attested agent definition, not from the format;
+  6. the result is sent inside the engine's envelope, which supplies the top-level object strict mode requires.
+
+  The removed keywords are recorded beside the hash as JSON pointers (`notSent`). **The hash is taken after step 5 and before step 6:** the engine's envelope is not part of the hashed bytes; it is identified by the engine version (the header's `engineCommit` and `engineRelease`), and an object root is sent unwrapped, only a non-object root being wrapped as `{ value: … }`.
+
+A change of wording (a `description`, which is what the model is told) moves the full hash and not the type hash; a change of shape moves both.
+
+### 7.8 `recordHash`
+
+`recordHash` is the SHA-256 of the **canonical record document**, written `sha256:<64 lowercase hex>`: the lowercase hex of the SHA-256 over the document's UTF-8 bytes, which are its RFC 8785 JSON. The document is assembled when delivery ends, at every terminal state ([provenance-record.md § 6.1.1](provenance-record.md)), and is laid out as [provenance-record.md § 6.1.2](provenance-record.md) says: the job header (noting the end state), then `decisions`, `nodeOutputs`, `checks` and `deliverables` (each with its `deliveries`), every row in key order. It leaves out `recordHash`, `textDroppedAtUtc` and History's event log, and it holds no retained text, so the hash holds for the record's whole life, before and after the 7-day text drop. It is `null` on the header until the document is sealed, and the first hash written is the one kept.
+
+### 7.9 The hash of a read value
+
+A hash of a value a rule read (a decision's `reads`, a check's `reads` and `checked`, a computed row's reads, an argument of a call) is the SHA-256 of the value's **RFC 8785 JSON**, written `sha256:<64 lowercase hex>`: a string is hashed with its quotes, a number and a boolean as written, and **a value that is `null` or absent hashes as the text `null`**. The value itself is never recorded.
+
+### 7.10 `inputHash` and `runNeutralHash` of a computed value
+
+For a `computed` node and for a check, `inputHash` is the hash of the RFC 8785 JSON of `{ "expression": <the canonical rule>, "reads": [ { "path": <path>, "hash": <hash of the read value, § 7.9> } … ] }`, the reads in ordinal order of their `path`: it covers the expression and the values it read. When the row is run-dependent, `runNeutralHash` is the hash of the same document with the `hash` member left out of each read of a run-dependent value (the `path` stays): it covers the expression and its other reads, not the value that depends on the run. It is `null` when the row is not run-dependent. A row's `outputHash` is the hash of its `.content`, as in § 7.1.
+
+### 7.11 `expressionHash`
+
+A decision's `expressionHash` is the SHA-256 of the RFC 8785 JSON of the JSON Logic rule the printed condition came from, written `sha256:<64 lowercase hex>`. For a `case`, the rule is `{ "var": <the subject's path> }`, since the arms have no expression of their own. A decision with no rule hashes the text `null`.
+
+### 7.12 Substitution hashes and positions
+
+Each substitution of a deliverable's template is recorded with the SHA-256 of **the text it wrote** (`hash`, over the UTF-8 bytes of the text, as `composedHash` is), and with where that text sits in the composed text: `start` and `size`, **counted in runes** (Unicode scalar values, the way a person counts characters; never UTF-16 code units or bytes), from `0`. A substitution that writes nothing (a value that is `null`) has `size` `0`. **Replay is by position, never by search:** take the composed text's runes from `start` for `size` runes, hash that slice as text, and compare it to `hash`; the substitutions, in site and pass order, never overlap and each begins at or after the end of the one before it. A run spot's `start` and `length`, and a renderer sub-row's `outputLength`, count runes in the same way.
+
+### 7.13 `itemNameHash`
+
+When a row does not keep an item's name (the name comes from an input or a model, not package text), `itemNameHash` is the SHA-256 of the name's UTF-8 bytes, written `sha256:<64 lowercase hex>`. The name itself is in the retained text, under the 7-day retention ([provenance-record.md § 6.11](provenance-record.md)).
+
+### 7.14 A note on short values
+
+Every hash stays on the record, short values' included. **A hash of a short value** (a name, a credentials line, a yes or no) **can be reversed by hashing likely candidates:** anyone holding the hash can hash the candidates and compare. A hash of a short value is therefore a commitment against change, not a way of hiding the value. Long texts keep their hash for verification as before.
