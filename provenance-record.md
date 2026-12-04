@@ -1,6 +1,6 @@
 # The provenance record
 
-*provenance record, storage versions 2, 6, 7, 8, 9, 10 and 11 — published as part of `provenance@vYYYY.MM.N`; see `provenance-versions.json` for the version this document belongs to.*
+*provenance record, storage versions 2, 6, 7, 8, 9, 10, 11 and 12 — published as part of `provenance@vYYYY.MM.N`; see `provenance-versions.json` for the version this document belongs to.*
 
 Every consult the Consultologist engine generates leaves one **record**: the job. This document is the contract for what that record carries — which fields an outside reader will find, what each one means, and how to read them together. It describes what **is** recorded. What the engine intends to record one day is not a contract and is not here; it lives in the engine's design record.
 
